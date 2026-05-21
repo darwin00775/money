@@ -1,0 +1,469 @@
+<!--
+ionicinit.min.js 的功能與說明：
+push(name, title)：切換到目標頁，並回傳 Promise；約 100ms 後才 resolve，所以你可安全接 .then(...) 做「切頁後渲染」。
+presentAlert(header=null, message=null, buttons=null)：快速顯示 Ionic Alert；流程是建立元件 → 設定內容/按鈕 → 顯示 → 移除，避免殘留 DOM。
+presentActionSheet(header=null, subHeader=null, buttons=null)：給使用者一組操作選單（例如編輯/刪除/取消）；同樣會在關閉後清理元件。
+presentToast(message=null, duration=1800, position='bottom', color=null)：短暫提示訊息（成功、錯誤、已儲存等），支援時間、位置、顏色與按鈕。
+window.load 初始化段：動態載入 Ionic CDN 資源、建立 ion-app/ion-router/ion-nav、自動把所有 page-* 註冊成 route，最後呼叫 setUpIonic 完成啟動。
+
+ionicinit.min.js 的使用方式：
+1. 在 HTML 中使用 page-* 標籤定義頁面結構。
+2. 在 JavaScript 中使用 push('page-xxx') 切換頁面。
+3. 使用 presentAlert(...)、presentActionSheet(...)、presentToast(...) 顯示提示框。
+-->
+<!DOCTYPE html>
+<html lang="zh-Hant">
+  <head>
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+    <meta name="viewport" content="viewport-fit=cover, width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="format-detection" content="telephone=no" />
+    <meta name="msapplication-tap-highlight" content="no" />
+    <meta name="HandheldFriendly" content="true" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="港幣記賬" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="theme-color" content="#1565c0" />
+    <title>港幣記賬</title>
+    <link rel="manifest" href="manifest.json" />
+    <link rel="shortcut icon apple-touch-icon" href="appicon.png" />
+    <script src="ionicinit.min.js"></script>
+    <style>
+      :root {
+        --ion-color-primary: #1565c0;
+        --ion-color-primary-rgb: 21, 101, 192;
+        --ion-color-primary-contrast: #ffffff;
+        --ion-color-primary-contrast-rgb: 255, 255, 255;
+        --ion-color-primary-shade: #1258a9;
+        --ion-color-primary-tint: #2c74c6;
+      }
+
+      .hero-card {
+        text-align: center;
+        margin-bottom: 1rem;
+      }
+
+      .hero-card ion-icon {
+        font-size: 3rem;
+        color: var(--ion-color-primary);
+        margin-bottom: 0.5rem;
+      }
+
+      .hero-card h2 {
+        margin: 0 0 0.25rem;
+        font-size: 1.35rem;
+        font-weight: 700;
+      }
+
+      .hero-card p {
+        margin: 0;
+        color: var(--ion-color-medium);
+        font-size: 0.95rem;
+        line-height: 1.5;
+      }
+
+      .stat-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.75rem;
+        margin: 1rem 0 1.25rem;
+      }
+
+      .stat-box {
+        background: var(--ion-color-light);
+        border-radius: 12px;
+        padding: 1rem;
+        text-align: center;
+      }
+
+      .stat-box .label {
+        font-size: 0.8rem;
+        color: var(--ion-color-medium);
+        margin-bottom: 0.25rem;
+      }
+
+      .stat-box .value {
+        font-size: 1.4rem;
+        font-weight: 700;
+        color: var(--ion-color-primary);
+      }
+
+      .amount-display {
+        text-align: center;
+        padding: 1.25rem 0;
+        margin-bottom: 0.5rem;
+      }
+
+      .amount-display .label {
+        font-size: 0.85rem;
+        color: var(--ion-color-medium);
+      }
+
+      .amount-display .value {
+        font-size: 2.2rem;
+        font-weight: 700;
+        color: var(--ion-color-primary);
+        margin-top: 0.25rem;
+      }
+
+      .record-card {
+        margin-bottom: 0.75rem;
+      }
+
+      .record-card ion-card-title {
+        font-size: 1.05rem;
+      }
+
+      .record-meta {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-top: 0.5rem;
+      }
+
+      .record-amount {
+        font-size: 1.25rem;
+        font-weight: 700;
+        color: var(--ion-color-danger);
+      }
+
+      .record-date {
+        font-size: 0.85rem;
+        color: var(--ion-color-medium);
+      }
+
+      .empty-state {
+        text-align: center;
+        padding: 3rem 1.5rem;
+        color: var(--ion-color-medium);
+      }
+
+      .empty-state ion-icon {
+        font-size: 4rem;
+        opacity: 0.45;
+        margin-bottom: 1rem;
+      }
+
+      .empty-state h3 {
+        margin: 0 0 0.5rem;
+        color: var(--ion-color-dark);
+      }
+
+      .empty-state p {
+        margin: 0;
+        font-size: 0.95rem;
+        line-height: 1.5;
+      }
+
+      .nav-buttons ion-button {
+        margin-bottom: 0.5rem;
+      }
+    </style>
+  </head>
+
+  <body>
+
+    <page-home>
+      <ion-header>
+        <ion-toolbar color="primary">
+          <ion-title>港幣記賬</ion-title>
+        </ion-toolbar>
+      </ion-header>
+      <ion-content class="ion-padding">
+        <ion-card class="hero-card">
+          <ion-card-content>
+            <ion-icon name="wallet-outline"></ion-icon>
+            <h2>港幣記賬助手</h2>
+            <p>輕鬆記錄日常支出，以港幣（HK$）結算，隨時查看消費紀錄。</p>
+          </ion-card-content>
+        </ion-card>
+
+        <div class="stat-grid">
+          <div class="stat-box">
+            <div class="label">紀錄總數</div>
+            <div class="value" id="home-total-count">0</div>
+          </div>
+          <div class="stat-box">
+            <div class="label">最新支出</div>
+            <div class="value" id="home-latest-expense">—</div>
+          </div>
+        </div>
+
+        <div class="nav-buttons">
+          <ion-button expand="block" shape="round" onclick="push('page-expense').then(() => initExpensePage())">
+            <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+            記一筆支出
+          </ion-button>
+          <ion-button expand="block" shape="round" fill="outline" onclick="push('page-records').then(() => renderRecords())">
+            <ion-icon slot="start" name="list-outline"></ion-icon>
+            查看紀錄
+          </ion-button>
+        </div>
+      </ion-content>
+    </page-home>
+
+    <page-expense>
+      <ion-header>
+        <ion-toolbar color="primary">
+          <ion-buttons slot="start">
+            <ion-back-button defaultHref="/"></ion-back-button>
+          </ion-buttons>
+          <ion-title>記賬</ion-title>
+        </ion-toolbar>
+      </ion-header>
+      <ion-content class="ion-padding">
+        <div class="amount-display">
+          <div class="label">支出金額</div>
+          <div class="value" id="expense-amount-display">HK$0.00</div>
+        </div>
+
+        <ion-list lines="full">
+          <ion-item>
+            <ion-label position="stacked">支出項目</ion-label>
+            <ion-input id="expense-title" type="text" placeholder="例如：午餐、交通"></ion-input>
+          </ion-item>
+          <ion-item>
+            <ion-label position="stacked">金額（HK$）</ion-label>
+            <ion-input id="expense-amount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></ion-input>
+          </ion-item>
+          <ion-item>
+            <ion-label position="stacked">日期</ion-label>
+            <ion-input id="expense-date" type="date"></ion-input>
+          </ion-item>
+        </ion-list>
+
+        <ion-button expand="block" shape="round" class="ion-margin-top" onclick="saveExpense()">
+          <ion-icon slot="start" name="save-outline"></ion-icon>
+          儲存支出
+        </ion-button>
+      </ion-content>
+    </page-expense>
+
+    <page-records>
+      <ion-header>
+        <ion-toolbar color="primary">
+          <ion-buttons slot="start">
+            <ion-back-button defaultHref="/"></ion-back-button>
+          </ion-buttons>
+          <ion-title>支出紀錄</ion-title>
+        </ion-toolbar>
+      </ion-header>
+      <ion-content class="ion-padding">
+        <div id="records-container"></div>
+        <div id="records-empty" class="empty-state" hidden>
+          <ion-icon name="receipt-outline"></ion-icon>
+          <h3>尚無紀錄</h3>
+          <p>前往記賬頁新增第一筆支出吧。</p>
+        </div>
+        <ion-button id="btn-clear-all" expand="block" shape="round" color="danger" fill="outline" class="ion-margin-top" onclick="confirmClearAll()" hidden>
+          清除全部紀錄
+        </ion-button>
+      </ion-content>
+    </page-records>
+
+    <script>
+      const STORAGE_KEY = 'hk-expense-records';
+
+      function getRecords() {
+        try {
+          const data = localStorage.getItem(STORAGE_KEY);
+          return data ? JSON.parse(data) : [];
+        } catch {
+          return [];
+        }
+      }
+
+      function saveRecords(records) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+      }
+
+      function getIonInputValue(id) {
+        const el = document.getElementById(id);
+        if (!el) return '';
+        if (el.value != null && el.value !== '') return el.value;
+        const input = el.querySelector('input');
+        return input ? input.value : '';
+      }
+
+      function setIonInputValue(id, value) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.value = value;
+        const input = el.querySelector('input');
+        if (input) input.value = value;
+      }
+
+      function formatHKD(amount) {
+        const n = Number(amount);
+        if (isNaN(n)) return 'HK$0.00';
+        return 'HK$' + n.toFixed(2);
+      }
+
+      function formatDate(dateStr) {
+        if (!dateStr) return '';
+        const [y, m, d] = dateStr.split('-');
+        return y + '年' + parseInt(m, 10) + '月' + parseInt(d, 10) + '日';
+      }
+
+      function renderHome() {
+        const records = getRecords();
+        const countEl = document.getElementById('home-total-count');
+        const latestEl = document.getElementById('home-latest-expense');
+        if (!countEl || !latestEl) return;
+
+        countEl.textContent = records.length;
+
+        if (records.length === 0) {
+          latestEl.textContent = '—';
+          return;
+        }
+
+        const sorted = [...records].sort((a, b) => {
+          const dateCmp = (b.date || '').localeCompare(a.date || '');
+          if (dateCmp !== 0) return dateCmp;
+          return (b.id || 0) - (a.id || 0);
+        });
+        latestEl.textContent = formatHKD(sorted[0].amount);
+      }
+
+      function initExpensePage() {
+        if (!getIonInputValue('expense-date')) {
+          setIonInputValue('expense-date', new Date().toISOString().slice(0, 10));
+        }
+        setIonInputValue('expense-title', '');
+        setIonInputValue('expense-amount', '');
+        updateAmountDisplay();
+
+        const amountInput = document.getElementById('expense-amount');
+        if (amountInput && !amountInput._bound) {
+          amountInput._bound = true;
+          amountInput.addEventListener('ionInput', updateAmountDisplay);
+          amountInput.addEventListener('input', updateAmountDisplay);
+        }
+      }
+
+      function updateAmountDisplay() {
+        const amountInput = document.getElementById('expense-amount');
+        const display = document.getElementById('expense-amount-display');
+        if (!display) return;
+        const val = parseFloat(getIonInputValue('expense-amount'));
+        display.textContent = formatHKD(isNaN(val) ? 0 : val);
+      }
+
+      function validateExpense() {
+        const title = getIonInputValue('expense-title').trim();
+        const amount = parseFloat(getIonInputValue('expense-amount'));
+        const date = getIonInputValue('expense-date');
+
+        if (!title) {
+          presentToast('請輸入支出項目', 2000, 'bottom', 'warning');
+          return null;
+        }
+        if (isNaN(amount) || amount <= 0) {
+          presentToast('請輸入有效金額（大於 0）', 2000, 'bottom', 'warning');
+          return null;
+        }
+        if (!date) {
+          presentToast('請選擇日期', 2000, 'bottom', 'warning');
+          return null;
+        }
+
+        return { title, amount, date };
+      }
+
+      async function saveExpense() {
+        const data = validateExpense();
+        if (!data) return;
+
+        const records = getRecords();
+        records.unshift({
+          id: Date.now(),
+          title: data.title,
+          amount: data.amount,
+          date: data.date
+        });
+        saveRecords(records);
+
+        await presentToast('支出已儲存', 1800, 'bottom', 'success');
+        renderHome();
+
+        setIonInputValue('expense-title', '');
+        setIonInputValue('expense-amount', '');
+        updateAmountDisplay();
+      }
+
+      function renderRecords() {
+        const records = getRecords();
+        const container = document.getElementById('records-container');
+        const empty = document.getElementById('records-empty');
+        const clearBtn = document.getElementById('btn-clear-all');
+
+        if (!container || !empty || !clearBtn) return;
+
+        container.innerHTML = '';
+
+        if (records.length === 0) {
+          empty.hidden = false;
+          clearBtn.hidden = true;
+          return;
+        }
+
+        empty.hidden = true;
+        clearBtn.hidden = false;
+
+        const sorted = [...records].sort((a, b) => {
+          const dateCmp = (b.date || '').localeCompare(a.date || '');
+          if (dateCmp !== 0) return dateCmp;
+          return (b.id || 0) - (a.id || 0);
+        });
+
+        sorted.forEach((rec) => {
+          const card = document.createElement('ion-card');
+          card.className = 'record-card';
+          card.innerHTML =
+            '<ion-card-header>' +
+              '<ion-card-title>' + escapeHtml(rec.title) + '</ion-card-title>' +
+            '</ion-card-header>' +
+            '<ion-card-content>' +
+              '<div class="record-meta">' +
+                '<span class="record-amount">' + formatHKD(rec.amount) + '</span>' +
+                '<span class="record-date">' + formatDate(rec.date) + '</span>' +
+              '</div>' +
+            '</ion-card-content>';
+          container.appendChild(card);
+        });
+      }
+
+      function escapeHtml(str) {
+        const div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+      }
+
+      async function confirmClearAll() {
+        await presentAlert(
+          '確認清除',
+          '確定要清除所有支出紀錄嗎？此操作無法復原。',
+          [
+            { text: '取消', role: 'cancel' },
+            {
+              text: '清除全部',
+              role: 'destructive',
+              handler: async () => {
+                localStorage.removeItem(STORAGE_KEY);
+                renderRecords();
+                renderHome();
+                await presentToast('已清除所有紀錄', 1800, 'bottom', 'success');
+              }
+            }
+          ]
+        );
+      }
+
+      window.addEventListener('load', () => {
+        setTimeout(renderHome, 400);
+      });
+    </script>
+
+  </body>
+</html>
